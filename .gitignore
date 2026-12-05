@@ -1,2 +1,18 @@
+# Python
 venv/
+.venv/
+__pycache__/
 *.pyc
+.pytest_cache/
+
+# Secrets: never commit Google credentials or the Sheet ID file
+credentials.json
+sheet_id.txt
+.env
+
+# Generated files (rebuilt by the pipeline)
+data/raw/
+output/
+
+# Personal learning notes
+COMMIT_PLAN.md
