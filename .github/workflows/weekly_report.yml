@@ -1,0 +1,89 @@
+# Builds the report automatically - nobody has to remember to do it.
+#   every Monday 06:00 UTC   -> weekly report for last week
+#   1st of every month 06:00 -> monthly report for last month
+#   "Run workflow" button     -> choose week/month and an optional date
+name: Support reports
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"   # minute hour day-of-month month day-of-week -> Mondays 06:00 UTC
+    - cron: "0 6 1 * *"   # day 1 of every month, 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      period:
+        description: "week or month"
+        type: choice
+        options: [week, month]
+        default: week
+      date:
+        description: "Optional. week: any date in it (YYYY-MM-DD); month: YYYY-MM"
+        required: false
+        default: ""
+
+permissions:
+  contents: read   # the job only reads the repo
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    env:
+      # Repository secrets (Settings -> Secrets and variables -> Actions).
+      # If they are not set, the Google Sheets step is skipped with a message.
+      GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+      SHEET_ID: ${{ secrets.SHEET_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run tests
+        run: pytest -q
+
+      # Demo only: with real data this step would download the exports
+      # from the Zendesk / Clockify / Gmail APIs instead.
+      - name: Generate demo exports
+        run: python -m src.generate_data
+
+      - name: Pick week or month
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_PERIOD: ${{ inputs.period }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "period=$INPUT_PERIOD" >> "$GITHUB_OUTPUT"
+          elif [ "$SCHEDULE" = "0 6 1 * *" ]; then
+            echo "period=month" >> "$GITHUB_OUTPUT"
+          else
+            echo "period=week" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build report (and push to Google Sheets if secrets exist)
+        env:
+          PERIOD: ${{ steps.pick.outputs.period }}
+          REPORT_DATE: ${{ inputs.date }}
+        # Inputs are passed as environment variables, not pasted into the
+        # script, so a strange input cannot inject shell commands.
+        run: |
+          if [ -n "$REPORT_DATE" ]; then
+            python -m src.main --period "$PERIOD" --date "$REPORT_DATE"
+          else
+            python -m src.main --period "$PERIOD"
+          fi
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: support-report-${{ steps.pick.outputs.period }}-${{ github.run_number }}
+          path: |
+            output/*.xlsx
+            output/data_quality.csv
+            output/insights_*.txt
+          retention-days: 90
