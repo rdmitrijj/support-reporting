@@ -14,7 +14,8 @@ python -m src.main
 
 It reads the exports, cleans them, calculates the metrics, writes a few plain-English insights and
 builds an Excel report. It can also push the tables to Google Sheets for a Looker Studio dashboard.
-GitHub Actions runs it every Monday by itself, so nobody has to remember.
+GitHub Actions runs it every Monday (and on the 1st of every month for the monthly report) by itself,
+so nobody has to remember.
 
 > **Note:** all data here is fake. I wrote a generator (`src/generate_data.py`) that creates
 > 25 agents in 3 teams (EN, RU, LV) over 13 weeks. I put real-life problems into it on purpose,
@@ -26,16 +27,27 @@ GitHub Actions runs it every Monday by itself, so nobody has to remember.
 
 ![Excel summary sheet](docs/img/excel_summary.png)
 
-**Agents sheet:** one row per agent. Green or red means the agent is at least 10% better or worse
-than the median of their own team. *Utilisation* and *Tickets/hour* are live Excel formulas, so if
-a team lead fixes someone's hours, the numbers update.
+**Agents sheet:** one row per agent. In *Tickets/hour*, *Median first reply* and *SLA %*, green or red
+means the agent is at least 10% better or worse than the median of their own team. *Utilisation*
+below 80% is red. *Utilisation* and *Tickets/hour* are live Excel formulas, so if a team lead fixes
+someone's hours, the numbers update.
 
 ![Excel agents sheet](docs/img/excel_agents.png)
 
 There is also a **Data quality** sheet that lists every problem the checks found and what was done
 about it. I didn't want anything to be deleted or changed without a trace.
 
-**Live dashboard (Looker Studio):** <!-- TODO: paste the public link here -->
+### Live dashboard
+
+**Looker Studio:** https://datastudio.google.com/reporting/86f0619a-8395-4025-99f5-8ec2ce784796
+
+![Looker Studio dashboard](docs/img/dashboard.png)
+
+A date range and a team filter at the top, scorecards with the change vs the previous period, hours
+and tickets by week, SLA % and tickets per hour by team, and a table of all 25 agents. It reads the
+Google Sheet that the GitHub Actions job fills. That job creates fresh demo data on every run, so the
+dashboard numbers are not the same as in the Excel screenshots above. How to build it:
+[docs/looker_studio.md](docs/looker_studio.md).
 
 ## How it works
 
@@ -67,8 +79,8 @@ Step by step:
    fix (for example, removes duplicate tickets) and writes one line about it: what it found, how
    many rows, what it did.
 3. **Calculate** (`src/metrics.py`). One function calculates all metrics for agents or for teams,
-   by ISO week or by month. Every agent gets a row for every week, even with 0 hours, so nobody
-   quietly disappears from the report (for example, someone on leave).
+   by ISO week or by month. Every agent gets a row for every week since their start date, even with
+   0 hours, so nobody quietly disappears from the report (for example, someone on leave).
 4. **Explain** (`src/insights.py`). Simple if-rules turn the numbers into sentences like
    *"RU team backlog grew 77% week over week"*. Each rule gives a score, and I keep the 5 most important.
    No AI here on purpose: a team lead should be able to see exactly why a sentence is there.
@@ -76,7 +88,7 @@ Step by step:
    CSVs, and optionally Google Sheets. If there are no Google credentials, that step is skipped
    with a message instead of crashing.
 
-`src/main.py` runs these steps in order. The main function, `run()`, is about 50 lines and the easiest place to start reading.
+`src/main.py` runs these steps in order. The main function, `run()`, is under 50 lines and the easiest place to start reading.
 
 ## Quick start
 
@@ -157,9 +169,12 @@ The full list, with row counts and which check catches each problem, is in
 
 ## Automation
 
-- **GitHub Actions** (`.github/workflows/weekly_report.yml`) runs the tests and builds the report every
-  Monday at 06:00 UTC (weekly) and on the 1st of every month (monthly). The Excel file can be downloaded
-  from the run. You can also start it by hand with the **Run workflow** button.
+- **GitHub Actions** (`.github/workflows/weekly_report.yml`) runs the tests and builds the report at
+  06:00 UTC every Monday (weekly report for last week) and on the 1st of every month (monthly report
+  for last month). In Riga that is 08:00 in winter and 09:00 in summer. The Excel file, the insights
+  and `data_quality.csv` can be downloaded from the run for 90 days. You can also start it by hand with
+  the **Run workflow** button. This is a demo, so the job first generates fake exports that end yesterday;
+  with real data it would download them from the tools' APIs.
 - **Google Sheets + Looker Studio**: if the secrets `GOOGLE_CREDENTIALS` and `SHEET_ID` are set, the
   tables are pushed to a Google Sheet and the dashboard updates. Setup: [docs/looker_studio.md](docs/looker_studio.md).
 - **Apps Script** (`apps_script/summary.gs`): for people who live in Google Sheets. It adds a
